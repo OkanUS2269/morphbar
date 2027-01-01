@@ -13,13 +13,13 @@ Morphbar replaces the macOS Dock with a centered taskbar at the bottom of the sc
 <tr><td width="50%"><img src="docs/screenshots/windows-xp.webp" alt="Morphbar in the Windows XP style"><br><sub><b>Windows XP</b></sub></td><td width="50%"><img src="docs/screenshots/linux-kde.webp" alt="Morphbar in the Linux (KDE) style"><br><sub><b>Linux (KDE)</b></sub></td></tr>
 </table>
 
-*The Windows and Linux screenshots show a personal setup with original logos, icons and wallpapers, which are not included. The download comes with its own hand-drawn versions, so it looks slightly different.*
+*The Windows and Linux screenshots show original logos, icons and wallpapers. These are not part of the source code: if you build Morphbar yourself, you get its own hand-drawn versions, so it looks slightly different.*
 
 ## Features
 
 **Styles**
 - Windows 11, Windows 11 Glass, Windows 10, Windows 7, Windows XP, Linux (KDE) and *Horizon*, an original Apple-inspired design with floating glass islands
-- Each style brings its own Start menu, flyouts, window switcher and icons, all drawn in code
+- Each style brings its own Start menu, flyouts, window switcher and icons, drawn in code when you build from source
 - Optional matching wallpaper, light/dark mode, accent color, Finder folder colors and deeper blacks
 - Save complete looks as your own designs and switch with one click
 - One master switch turns everything off and brings regular macOS back
@@ -137,7 +137,7 @@ macOS has no API for third-party taskbars, so some features use workarounds:
 
 ## Trademarks
 
-Morphbar is an independent project and not affiliated with Microsoft, Apple or KDE. Windows, macOS and KDE are trademarks of their respective owners. The source code and downloads contain no original logos, icons, fonts, wallpapers or sounds. Those visible in the screenshots belong to their respective owners.
+Morphbar is an independent project and not affiliated with Microsoft, Apple or KDE. Windows, macOS and KDE are trademarks of their respective owners. The source code contains no original logos, icons, fonts, wallpapers or sounds. The prebuilt downloads of version 1.0 also contain original logos, icons, fonts and other files that belong to their respective owners and are not covered by this project's MIT license. The same applies to those visible in the screenshots.
 
 ## License
 
