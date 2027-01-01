@@ -61,7 +61,7 @@ Morphbar replaces the macOS Dock with a centered taskbar at the bottom of the sc
 
 ## Requirements
 
-- macOS 14 Sonoma or later (tested on macOS 15 Sequoia, Intel; Apple silicon builds are untested)
+- macOS 14 Sonoma or later (tested on macOS 15 with Intel and macOS 27 with Apple silicon)
 - Xcode Command Line Tools (`xcode-select --install`) to build
 
 ## Build & run
