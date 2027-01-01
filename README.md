@@ -5,6 +5,16 @@ A taskbar for macOS that changes its look: Windows 11, 10, 7, XP, Linux (KDE) or
 
 Morphbar replaces the macOS Dock with a centered taskbar at the bottom of the screen: Start menu, pinned and running apps, window previews, a system tray with quick settings, and Windows-like window management (maximize, minimize to taskbar). It is a native Swift/SwiftUI app with no dependencies.
 
+## Screenshots
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/horizon.webp" alt="Morphbar in the Horizon style"><br><sub><b>Horizon</b></sub></td><td width="50%"><img src="docs/screenshots/windows-11.webp" alt="Morphbar in the Windows 11 style"><br><sub><b>Windows 11</b></sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/windows-10.webp" alt="Morphbar in the Windows 10 style"><br><sub><b>Windows 10</b></sub></td><td width="50%"><img src="docs/screenshots/windows-7.webp" alt="Morphbar in the Windows 7 style"><br><sub><b>Windows 7</b></sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/windows-xp.webp" alt="Morphbar in the Windows XP style"><br><sub><b>Windows XP</b></sub></td><td width="50%"><img src="docs/screenshots/linux-kde.webp" alt="Morphbar in the Linux (KDE) style"><br><sub><b>Linux (KDE)</b></sub></td></tr>
+</table>
+
+*The Windows and Linux screenshots show a personal setup with original logos, icons and wallpapers, which are not included. The download comes with its own hand-drawn versions, so it looks slightly different.*
+
 ## Features
 
 **Styles**
@@ -127,7 +137,7 @@ macOS has no API for third-party taskbars, so some features use workarounds:
 
 ## Trademarks
 
-Morphbar is an independent project and not affiliated with Microsoft, Apple or KDE. Windows, macOS and KDE are trademarks of their respective owners. This repository contains no original logos, icons, fonts, wallpapers or sounds.
+Morphbar is an independent project and not affiliated with Microsoft, Apple or KDE. Windows, macOS and KDE are trademarks of their respective owners. The source code and downloads contain no original logos, icons, fonts, wallpapers or sounds. Those visible in the screenshots belong to their respective owners.
 
 ## License
 
