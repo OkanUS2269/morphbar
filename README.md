@@ -3,6 +3,8 @@
 A taskbar for macOS that changes its look: Windows 11, 10, 7, XP, Linux (KDE) or its own Apple-inspired style.
 *Deutsche Version weiter unten.*
 
+**Website and download: [morphbar.okanuslu.com](https://morphbar.okanuslu.com)**
+
 Morphbar replaces the macOS Dock with a centered taskbar at the bottom of the screen: Start menu, pinned and running apps, window previews, a system tray with quick settings, and Windows-like window management (maximize, minimize to taskbar). It is a native Swift/SwiftUI app with no dependencies.
 
 ## Screenshots
