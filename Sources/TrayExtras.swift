@@ -51,7 +51,7 @@ final class TrayExtrasModel: ObservableObject {
                 for (i, item) in bar.children.enumerated() {
                     let t = [item.string(kAXTitleAttribute), item.string(kAXDescriptionAttribute), item.string(kAXHelpAttribute)]
                         .compactMap { $0 }.first { !$0.isEmpty }
-                    let name = app.localizedName ?? "App"
+                    let name = app.localizedName ?? L("App")
                     let title = (t == nil || t == name) ? name : "\(name) – \(t!)"
                     result.append(TrayExtra(id: "\(app.processIdentifier)-\(i)", app: app, element: item, title: title))
                 }
@@ -88,7 +88,7 @@ final class TrayExtrasModel: ObservableObject {
             DispatchQueue.main.async {
                 let menu = self.mirror(source, bar: extra.element, path: [])
                 if !menu.items.isEmpty { menu.addItem(.separator()) }
-                let original = ClosureMenuItem(title: "Originalmenü in der Menüleiste öffnen") { extra.element.press() }
+                let original = ClosureMenuItem(title: L("Originalmenü in der Menüleiste öffnen")) { extra.element.press() }
                 original.image = NSImage(systemSymbolName: "menubar.arrow.up.rectangle", accessibilityDescription: nil)
                 menu.addItem(original)
                 menu.popUp(positioning: nil, at: point, in: nil)
@@ -170,17 +170,18 @@ struct HiddenAppsView: View {
     @ObservedObject private var model = TrayExtrasModel.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        FlyoutChrome(title: L("Ausgeblendete Symbole"), width: nil, padding: 10) { VStack(alignment: .leading, spacing: 8) {
             if !AXIsProcessTrusted() {
-                Text("Für die App-Menüs braucht die Taskleiste Zugriff unter\nDatenschutz & Sicherheit → Bedienungshilfen.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Einstellungen öffnen") {
+                Text(L("Für die App-Menüs braucht Morphbar Zugriff unter\nDatenschutz & Sicherheit → Bedienungshilfen."))
+                    .font(.ui(size: 11)).foregroundStyle(.secondary)
+                Button(L("Einstellungen öffnen")) {
                     SystemActions.openSettings("com.apple.preference.security?Privacy_Accessibility")
                 }
+                .buttonStyle(FlyoutButtonStyle())
             } else if model.items.isEmpty {
                 HStack(spacing: 8) {
                     if model.loading { ProgressView().controlSize(.small) }
-                    Text(model.loading ? "Suche Symbole …" : "Keine Menüleisten-Symbole gefunden").font(.caption)
+                    Text(model.loading ? L("Suche Symbole …") : L("Keine Menüleisten-Symbole gefunden")).font(.ui(size: 11))
                 }
                 .padding(.vertical, 6)
             } else {
@@ -193,21 +194,21 @@ struct HiddenAppsView: View {
                                 model.showMenu(for: extra, at: p)
                             }
                         } label: {
-                            Image(nsImage: extra.app.icon ?? NSImage()).resizable().frame(width: 24, height: 24)
+                            Image(nsImage: extra.app.icon ?? NSImage()).resizable().frame(width: 24, height: 24).frame(width: 40, height: 40)
                         }
-                        .buttonStyle(HoverButtonStyle(width: 40, height: 40))
+                        .frame(width: 40, height: 40).buttonStyle(FlyoutIconStyle())
                         .help(extra.title)
                         .contextMenu {
                             Text(extra.title)
-                            Button("Originalmenü in der Menüleiste öffnen") { isPresented = false; extra.element.press() }
+                            Button(L("Originalmenü in der Menüleiste öffnen")) { isPresented = false; extra.element.press() }
                             Divider()
-                            Button("\(extra.app.localizedName ?? "App") beenden") { extra.app.terminate() }
+                            Button(L("\(extra.app.localizedName ?? "App") beenden")) { extra.app.terminate() }
                         }
                     }
                 }
             }
         }
-        .padding(12)
+        }
         .onAppear { model.reload() }
     }
 }

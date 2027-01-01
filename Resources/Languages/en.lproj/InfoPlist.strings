@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "To restart, shut down, and log out from the Start menu.";
+NSLocationUsageDescription = "For the name of your Wi-Fi network and the weather at your location (rounded to about 1 km).";
+NSLocationWhenInUseUsageDescription = "For the name of your Wi-Fi network and the weather at your location (rounded to about 1 km).";
+NSDesktopFolderUsageDescription = "To color the folders there to match the chosen style.";
+NSDocumentsFolderUsageDescription = "To color the folders there to match the chosen style.";
+NSDownloadsFolderUsageDescription = "To color the folders there to match the chosen style.";
+NSBluetoothAlwaysUsageDescription = "To show and connect your Bluetooth devices in quick settings.";

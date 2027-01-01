@@ -16,11 +16,26 @@ final class IconCache {
     private let cache = NSCache<NSString, NSImage>()
 
     func icon(for url: URL) -> NSImage {
-        if let img = cache.object(forKey: url.path as NSString) { return img }
-        let img = NSWorkspace.shared.icon(forFile: url.path)
+        let s = Settings.shared
+        return icon(for: url, style: s.styledAppIcons ? s.taskbarStyle : nil, originals: s.originalLogos)
+    }
+
+    private func icon(for url: URL, style: TaskbarStyle?, originals: Bool) -> NSImage {
+        let key = (style.map { $0.rawValue + (originals ? "+:" : ":") + url.path } ?? url.path) as NSString
+        if let img = cache.object(forKey: key) { return img }
+        var img = NSWorkspace.shared.icon(forFile: url.path)
         img.size = NSSize(width: 64, height: 64)
-        cache.setObject(img, forKey: url.path as NSString)
+        if let style { img = StyledAppIcon.make(for: url, original: img, style: style, originals: originals) }
+        cache.setObject(img, forKey: key)
         return img
+    }
+
+    /// Icons im Hintergrund vorberechnen, damit das Startmenü ohne Verzögerung aufgeht
+    func prewarm(_ urls: [URL]) {
+        let s = Settings.shared, style = s.styledAppIcons ? s.taskbarStyle : nil, originals = s.originalLogos
+        DispatchQueue.global(qos: .utility).async {
+            for u in urls { autoreleasepool { _ = self.icon(for: u, style: style, originals: originals) } }
+        }
     }
 }
 
@@ -74,9 +89,9 @@ enum SearchStyle: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .icon: return "Nur Suchsymbol"
-        case .label: return "Suchsymbol und Beschriftung"
-        case .box: return "Suchfeld"
+        case .icon: return L("Nur Suchsymbol")
+        case .label: return L("Suchsymbol und Beschriftung")
+        case .box: return L("Suchfeld")
         }
     }
 }
@@ -87,9 +102,9 @@ enum ThemeMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .auto: return "Wie macOS"
-        case .light: return "Hell"
-        case .dark: return "Dunkel"
+        case .auto: return L("Wie macOS")
+        case .light: return L("Hell")
+        case .dark: return L("Dunkel")
         }
     }
     var colorScheme: ColorScheme? { self == .auto ? nil : (self == .light ? .light : .dark) }
@@ -100,9 +115,9 @@ enum CloseButtonMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .normal: return "Nur Fenster schließen (macOS)"
-        case .quitIfLastWindow: return "Programm beenden, wenn es das letzte Fenster ist"
-        case .alwaysQuit: return "Programm immer beenden (wie ⌘Q)"
+        case .normal: return L("Nur Fenster schließen (macOS)")
+        case .quitIfLastWindow: return L("Programm beenden, wenn es das letzte Fenster ist")
+        case .alwaysQuit: return L("Programm immer beenden (wie ⌘Q)")
         }
     }
 }
@@ -110,13 +125,21 @@ enum CloseButtonMode: String, CaseIterable, Identifiable {
 enum IconAlignment: String, CaseIterable, Identifiable {
     case center, left
     var id: String { rawValue }
-    var label: String { self == .center ? "Zentriert" : "Links" }
+    var label: String { self == .center ? L("Zentriert") : L("Links") }
 }
 
 final class Settings: ObservableObject {
     static let shared = Settings()
     private let d = UserDefaults.standard
 
+    /// Hauptschalter. Aus heißt: macOS wie ohne diese App, alle Einstellungen bleiben gespeichert (siehe MasterSwitch)
+    @Published var enabled: Bool {
+        didSet {
+            guard oldValue != enabled else { return }
+            d.set(enabled, forKey: "enabled")
+            DispatchQueue.main.async { MasterSwitch.changed() }
+        }
+    }
     @Published var hideDock: Bool { didSet { d.set(hideDock, forKey: "hideDock"); DockManager.apply(hidden: hideDock) } }
     @Published var hideMenuBar: Bool {
         didSet { d.set(hideMenuBar, forKey: "hideMenuBar"); MenuBarManager.apply(hidden: hideMenuBar) }
@@ -147,6 +170,21 @@ final class Settings: ObservableObject {
     @Published var showSearchButton: Bool { didSet { d.set(showSearchButton, forKey: "showSearchButton") } }
     @Published var showTaskViewButton: Bool { didSet { d.set(showTaskViewButton, forKey: "showTaskViewButton") } }
     @Published var searchStyle: SearchStyle { didSet { d.set(searchStyle.rawValue, forKey: "searchStyle") } }
+    /// Die Suche, die jetzt wirklich in der Leiste steht; nil = keine
+    var search: SearchStyle? {
+        get {
+            let o = taskbarStyle.searchOptions
+            return showSearchButton && !o.isEmpty ? (o.contains(searchStyle) ? searchStyle : .box) : nil
+        }
+        set { showSearchButton = newValue != nil; if let newValue { searchStyle = newValue } }
+    }
+    /// Jeder Stil merkt sich seine Suche; beim ersten Mal kommt die des Originals
+    private func switchSearch(from old: TaskbarStyle) {
+        var all = d.dictionary(forKey: "searchByStyle") as? [String: String] ?? [:]
+        if !old.searchOptions.isEmpty { all[old.rawValue] = showSearchButton ? searchStyle.rawValue : "hidden"; d.set(all, forKey: "searchByStyle") }
+        guard !taskbarStyle.searchOptions.isEmpty else { return }
+        search = all[taskbarStyle.rawValue].map { SearchStyle(rawValue: $0) } ?? taskbarStyle.defaultSearch
+    }
     @Published var searchBoxTheme: ThemeMode { didSet { d.set(searchBoxTheme.rawValue, forKey: "searchBoxTheme") } }
     @Published var taskbarTheme: ThemeMode {
         didSet { d.set(taskbarTheme.rawValue, forKey: "taskbarTheme"); Self.applyTheme(taskbarTheme) }
@@ -163,6 +201,8 @@ final class Settings: ObservableObject {
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
     }
+    /// Ab hier kommt die Menüleiste nicht mehr von selbst, nur noch mit der Option-Taste
+    static let optionOnly = 10.0
     @Published var menuBarDelay: Double {
         didSet { d.set(menuBarDelay, forKey: "menuBarDelay"); MaximizeManager.shared.restart() }
     }
@@ -172,6 +212,64 @@ final class Settings: ObservableObject {
             NotificationCenter.default.post(name: .taskbarSizeChanged, object: nil)
         }
     }
+    /// Taskleiste bei Vollbild-Apps ausblenden (unten an den Rand fahren holt sie zurück)
+    @Published var hideInFullscreen: Bool { didSet { d.set(hideInFullscreen, forKey: "hideInFullscreen") } }
+    /// Nur „Horizont“: Fläche hinter der Leiste in der Farbe des maximierten Fensters (siehe WindowFloor)
+    @Published var barWindowColor: Bool { didSet { d.set(barWindowColor, forKey: "barWindowColor"); WindowFloor.shared.apply() } }
+    /// Taskleiste ausblenden, wenn zwei Fenster links/rechts nebeneinander gekachelt sind
+    @Published var hideWhenTiled: Bool { didSet { d.set(hideWhenTiled, forKey: "hideWhenTiled") } }
+    /// Taskleiste auf jedem Bildschirm
+    @Published var taskbarOnAllScreens: Bool {
+        didSet { d.set(taskbarOnAllScreens, forKey: "taskbarOnAllScreens"); NotificationCenter.default.post(name: .taskbarScreensChanged, object: nil) }
+    }
+    /// Zweit-Taskleisten: alle Symbole zeigen (true) oder nur Apps mit Fenstern auf diesem Bildschirm (false)
+    @Published var secondaryShowsAll: Bool { didSet { d.set(secondaryShowsAll, forKey: "secondaryShowsAll") } }
+    /// Aussehen der Taskleiste (Windows 11, 10, 7, XP, Linux)
+    @Published var taskbarStyle: TaskbarStyle {
+        didSet {
+            d.set(taskbarStyle.rawValue, forKey: "taskbarStyle"); TaskbarModel.shared.prewarmIcons()
+            if oldValue != taskbarStyle { switchSearch(from: oldValue); WindowFloor.shared.apply() }
+            NotificationCenter.default.post(name: .taskbarSizeChanged, object: nil)
+            if oldValue != taskbarStyle { DispatchQueue.main.async { SystemLook.shared.styleChanged(); FolderIcons.shared.apply(); FinderSidebar.apply() } }
+        }
+    }
+    /// „Windows 11 Glas“: genau der Stil Windows 11, nur mit Flächen aus Glas (siehe Glass.swift)
+    @Published var glass: Bool { didSet { d.set(glass, forKey: "glass") } }
+    var glassy: Bool { liquid || taskbarStyle == .horizon }
+    var liquid: Bool { glass && taskbarStyle == .win11 }
+    /// Dunkle Linie über dem hellen Rand, den macOS im dunklen Modus um Fenster zeichnet (siehe WindowRim)
+    @Published var hideRim: Bool { didSet { d.set(hideRim, forKey: "hideRim"); WindowRim.shared.apply() } }
+    /// Dunkles Grau auf dem ganzen Bildschirm schwärzer (siehe DeepBlack)
+    @Published var deepBlack: Bool { didSet { d.set(deepBlack, forKey: "deepBlack"); DeepBlack.shared.apply() } }
+    @Published var deepBlackAmount: Double { didSet { d.set(deepBlackAmount, forKey: "deepBlackAmount"); if deepBlack { DeepBlack.shared.apply() } } }
+    /// Fensterwechsler mit ⌥ Tab, auf Wunsch auch anstelle des App-Wechslers von macOS (⌘ Tab)
+    @Published var altTab: Bool { didSet { d.set(altTab, forKey: "altTab"); AltTab.shared.restart() } }
+    @Published var altTabCommand: Bool { didSet { d.set(altTabCommand, forKey: "altTabCommand") } }
+    /// macOS selbst an den Stil anpassen (siehe SystemLook) – jedes für sich abschaltbar
+    @Published var lookWallpaper: Bool { didSet { d.set(lookWallpaper, forKey: "lookWallpaper"); SystemLook.shared.set(wallpaper: lookWallpaper) } }
+    @Published var lookAppearance: Bool { didSet { d.set(lookAppearance, forKey: "lookAppearance"); SystemLook.shared.set(appearance: lookAppearance) } }
+    @Published var lookAccent: Bool { didSet { d.set(lookAccent, forKey: "lookAccent"); SystemLook.shared.set(accent: lookAccent) } }
+    @Published var lookSounds: Bool { didSet { d.set(lookSounds, forKey: "lookSounds"); SystemLook.shared.set(sounds: lookSounds) } }
+    @Published var lookStartSound: Bool { didSet { d.set(lookStartSound, forKey: "lookStartSound") } }
+    /// Ordner im Finder passend zum Stil (siehe FolderIcons) und die Orte, an denen das gilt
+    @Published var folderIcons: Bool { didSet { d.set(folderIcons, forKey: "folderIcons"); if oldValue != folderIcons { FolderIcons.shared.apply() } } }
+    /// Gelbe Symbole in der Seitenleiste des Finders (siehe FinderSidebar)
+    @Published var folderSidebar: Bool { didSet { d.set(folderSidebar, forKey: "folderSidebar"); if oldValue != folderSidebar { FinderSidebar.apply() } } }
+    @Published var folderPlaces: Set<String> { didSet { d.set(folderPlaces.sorted(), forKey: "folderPlaces"); if folderIcons, oldValue != folderPlaces { FolderIcons.shared.apply() } } }
+    /// Nachgezeichnete Original-Logos (Windows, KDE) statt neutraler Symbole – Markenrechte beachten
+    @Published var originalLogos: Bool { didSet { d.set(originalLogos, forKey: "originalLogos"); SystemLook.shared.applyAll(); if folderIcons { FolderIcons.shared.apply() } } }
+    /// Durchsichtigkeit des Aero-Glases (Windows 7), 0 … 1
+    @Published var aeroTransparency: Double { didSet { d.set(aeroTransparency, forKey: "aeroTransparency") } }
+    /// App-Icons an den Stil anpassen (eigene Zeichnungen für Mac-Apps, andere Form für die übrigen)
+    @Published var styledAppIcons: Bool { didSet { d.set(styledAppIcons, forKey: "styledAppIcons") } }
+    /// Wetter-Widget in der Taskleiste
+    @Published var showWeather: Bool { didSet { d.set(showWeather, forKey: "showWeather") } }
+    /// "right" = neben dem Infobereich, "left" = linker Rand (wie Windows 11)
+    @Published var weatherPosition: String { didSet { d.set(weatherPosition, forKey: "weatherPosition") } }
+    /// Fester Ort für das Wetter (leer = aktueller Standort)
+    @Published var weatherCity: String {
+        didSet { d.set(weatherCity, forKey: "weatherCity"); WeatherModel.shared.refreshSoon() }
+    }
     @Published var iconSize: Double {
         didSet {
             d.set(iconSize, forKey: "iconSize")
@@ -179,22 +277,59 @@ final class Settings: ObservableObject {
         }
     }
 
+    /// Nur die private Fassung bringt die Original-Dateien mit; dort sind sie von Anfang an eingeschaltet
+    private static let hasOriginals = Bundle.main.resourceURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("AppIcons").path) } ?? false
+
     private init() {
-        d.register(defaults: ["hideDock": false, "restoreDockOnQuit": true, "alignment": "center", "showSeconds": false,
-                              "keepWindowsAbove": true, "iconSize": 36.0, "greenButtonMaximizes": true, "minimizeToTaskbar": true, "micaBackground": false, "autoHide": false, "showSearchButton": true, "showTaskViewButton": true, "menuBarDelay": 0.5,
-                              "searchStyle": "icon", "searchBoxTheme": "auto", "taskbarTheme": "auto", "closeButtonMode": "alwaysQuit"])
+        d.register(defaults: ["enabled": true, "altTab": true, "hideDock": false, "restoreDockOnQuit": true, "alignment": "center", "showSeconds": false,
+                              "keepWindowsAbove": true, "iconSize": 36.0, "greenButtonMaximizes": true, "minimizeToTaskbar": true, "micaBackground": false, "autoHide": false, "hideInFullscreen": true, "hideWhenTiled": false, "barWindowColor": true, "showWeather": true, "taskbarStyle": "win11", "originalLogos": Self.hasOriginals, "styledAppIcons": true, "aeroTransparency": 0.5, "taskbarOnAllScreens": true, "secondaryShowsAll": false, "weatherPosition": "left", "weatherCity": "", "showSearchButton": true, "showTaskViewButton": true, "menuBarDelay": 0.5,
+                              "searchStyle": "icon", "searchBoxTheme": "auto", "taskbarTheme": "auto", "closeButtonMode": "quitIfLastWindow"])
+        // Frisch installiert: Menüleiste aus, sie kommt nur mit der Option-Taste
+        if d.object(forKey: "firstRunDone") == nil, d.object(forKey: "firstDefaultsDone") == nil {
+            d.set(true, forKey: "firstDefaultsDone")
+            d.set(true, forKey: "hideMenuBar")
+            d.set(Self.optionOnly, forKey: "menuBarDelay")
+            d.set(SearchStyle.label.rawValue, forKey: "searchStyle")
+        }
+        enabled = d.bool(forKey: "enabled")
         keepWindowsAbove = d.bool(forKey: "keepWindowsAbove")
         hideMenuBar = d.bool(forKey: "hideMenuBar")
         greenButtonMaximizes = d.bool(forKey: "greenButtonMaximizes")
         minimizeToTaskbar = d.bool(forKey: "minimizeToTaskbar")
         micaBackground = d.bool(forKey: "micaBackground")
         autoHide = d.bool(forKey: "autoHide")
+        hideInFullscreen = d.bool(forKey: "hideInFullscreen")
+        barWindowColor = d.bool(forKey: "barWindowColor")
+        hideWhenTiled = d.bool(forKey: "hideWhenTiled")
+        showWeather = d.bool(forKey: "showWeather")
+        taskbarStyle = TaskbarStyle(rawValue: d.string(forKey: "taskbarStyle") ?? "") ?? .win11
+        originalLogos = d.bool(forKey: "originalLogos")
+        glass = d.bool(forKey: "glass")
+        hideRim = d.bool(forKey: "hideRim")
+        deepBlack = d.bool(forKey: "deepBlack")
+        deepBlackAmount = d.object(forKey: "deepBlackAmount") as? Double ?? 0.5
+        altTab = d.bool(forKey: "altTab")
+        altTabCommand = d.bool(forKey: "altTabCommand")
+        lookWallpaper = d.bool(forKey: "lookWallpaper")
+        lookAppearance = d.bool(forKey: "lookAppearance")
+        lookAccent = d.bool(forKey: "lookAccent")
+        lookSounds = d.bool(forKey: "lookSounds")
+        lookStartSound = d.bool(forKey: "lookStartSound")
+        folderIcons = d.bool(forKey: "folderIcons")
+        folderSidebar = d.bool(forKey: "folderSidebar")
+        folderPlaces = Set(d.stringArray(forKey: "folderPlaces") ?? ["desktop", "documents", "downloads"])
+        styledAppIcons = d.bool(forKey: "styledAppIcons")
+        aeroTransparency = d.double(forKey: "aeroTransparency")
+        taskbarOnAllScreens = d.bool(forKey: "taskbarOnAllScreens")
+        secondaryShowsAll = d.bool(forKey: "secondaryShowsAll")
+        weatherPosition = d.string(forKey: "weatherPosition") ?? "left"
+        weatherCity = d.string(forKey: "weatherCity") ?? ""
         showSearchButton = d.bool(forKey: "showSearchButton")
         showTaskViewButton = d.bool(forKey: "showTaskViewButton")
         searchStyle = SearchStyle(rawValue: d.string(forKey: "searchStyle") ?? "") ?? .icon
         searchBoxTheme = ThemeMode(rawValue: d.string(forKey: "searchBoxTheme") ?? "") ?? .auto
         taskbarTheme = ThemeMode(rawValue: d.string(forKey: "taskbarTheme") ?? "") ?? .auto
-        closeButtonMode = CloseButtonMode(rawValue: d.string(forKey: "closeButtonMode") ?? "") ?? .alwaysQuit
+        closeButtonMode = CloseButtonMode(rawValue: d.string(forKey: "closeButtonMode") ?? "") ?? .quitIfLastWindow
         menuBarDelay = d.double(forKey: "menuBarDelay")
         iconSize = d.double(forKey: "iconSize")
         hideDock = d.bool(forKey: "hideDock")
@@ -214,6 +349,8 @@ final class TaskbarModel: ObservableObject {
     @Published private(set) var running: [NSRunningApplication] = []
     @Published private(set) var frontmostPID: pid_t?
     @Published private(set) var allApps: [AppItem] = []
+    /// Finder läuft unter macOS immer – „aktiv“ zeigen wir nur, wenn ein Finder-Fenster offen ist
+    @Published private(set) var finderHasWindows = false
 
     private let myPID = ProcessInfo.processInfo.processIdentifier
 
@@ -230,6 +367,9 @@ final class TaskbarModel: ObservableObject {
         ]
         refreshRunning()
         allApps = AppCatalog.scan()
+        prewarmIcons()
+        refreshFinderWindows()
+        Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { [weak self] _ in self?.refreshFinderWindows() }
 
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
@@ -247,6 +387,33 @@ final class TaskbarModel: ObservableObject {
     }
 
     func rescanApps() { allApps = AppCatalog.scan() }
+
+    func prewarmIcons() { IconCache.shared.prewarm(allApps.map(\.url)) }
+
+    /// Hat der Finder ein echtes Fenster (auch minimiert/geparkt)? Der Schreibtisch zählt nicht.
+    private func refreshFinderWindows() {
+        guard let finder = running.first(where: { $0.bundleIdentifier == "com.apple.finder" }) else {
+            if finderHasWindows { finderHasWindows = false }
+            return
+        }
+        var has = false
+        if AXIsProcessTrusted() {
+            let el = AXUIElementCreateApplication(finder.processIdentifier)
+            AXUIElementSetMessagingTimeout(el, 0.2)
+            let ws = (el.attr(kAXWindowsAttribute) as? [AXUIElement]) ?? []
+            has = ws.contains { $0.string(kAXSubroleAttribute) == (kAXStandardWindowSubrole as String) }
+        } else {
+            let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+            has = list.contains { ($0[kCGWindowOwnerPID as String] as? pid_t) == finder.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0 }
+        }
+        if has != finderHasWindows { finderHasWindows = has }
+    }
+
+    /// Zählt die App als „läuft“? Finder nur mit offenem Fenster.
+    func showsRunning(_ app: NSRunningApplication?) -> Bool {
+        guard let app else { return false }
+        return app.bundleIdentifier != "com.apple.finder" || finderHasWindows
+    }
 
     func refreshRunning() {
         running = NSWorkspace.shared.runningApplications.filter {
@@ -270,9 +437,17 @@ final class TaskbarModel: ObservableObject {
         }
         for app in running where !used.contains(app.processIdentifier) {
             result.append(TaskbarEntry(id: app.bundleIdentifier ?? "pid-\(app.processIdentifier)",
-                                       url: app.bundleURL, name: app.localizedName ?? "App", app: app, pinned: false))
+                                       url: app.bundleURL, name: app.localizedName ?? L("App"), app: app, pinned: false))
         }
         return result
+    }
+
+    /// Symbole für eine Taskleiste. Zweit-Taskleisten zeigen je nach Einstellung alles oder nur Apps,
+    /// die gerade ein Fenster auf ihrem Bildschirm haben.
+    func entries(for display: CGDirectDisplayID?) -> [TaskbarEntry] {
+        guard let display, !Settings.shared.secondaryShowsAll else { return entries }
+        let pids = WindowScreens.shared.pids(on: display)
+        return entries.filter { e in e.app.map { pids.contains($0.processIdentifier) } ?? false }
     }
 
     func startItems() -> [AppItem] {
@@ -302,6 +477,7 @@ final class TaskbarModel: ObservableObject {
             app.activate()
             return
         }
+        if let app = entry.app { WindowRim.shared.expect(app.processIdentifier) }
         guard let url = entry.url else { entry.app?.activate(); return }
         launch(url)
     }
@@ -450,8 +626,8 @@ enum SystemActions {
     }
 
     static func sleep() { DockManager.run("/usr/bin/pmset", ["sleepnow"]) }
-    static func restart() { appleScript("tell application \"System Events\" to restart") }
-    static func shutdown() { appleScript("tell application \"System Events\" to shut down") }
+    static func restart() { SystemLook.shared.play("off"); appleScript("tell application \"System Events\" to restart") }
+    static func shutdown() { SystemLook.shared.play("off"); appleScript("tell application \"System Events\" to shut down") }
     static func logout() { appleScript("tell application \"System Events\" to log out") }
     static func lock() {
         appleScript("tell application \"System Events\" to keystroke \"q\" using {control down, command down}")
@@ -461,12 +637,7 @@ enum SystemActions {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
     }
 
-    static func showDesktop() {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/System/Applications/Mission Control.app/Contents/MacOS/Mission Control")
-        p.arguments = ["1"]
-        try? p.run()
-    }
+    static func showDesktop() { MinimizeManager.shared.toggleDesktop() }
 
     static func openSettings(_ pane: String) {
         if let url = URL(string: "x-apple.systempreferences:\(pane)") { NSWorkspace.shared.open(url) }
@@ -510,5 +681,35 @@ struct BatteryInfo {
         case ..<88: return "battery.75percent"
         default: return "battery.100percent"
         }
+    }
+}
+
+/// Welche App gerade Fenster auf welchem Bildschirm hat (für die Zweit-Taskleisten).
+final class WindowScreens: ObservableObject {
+    static let shared = WindowScreens()
+    @Published private(set) var map: [CGDirectDisplayID: Set<pid_t>] = [:]
+    private var timer: Timer?
+
+    private init() {
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+    }
+
+    func pids(on display: CGDirectDisplayID) -> Set<pid_t> { map[display] ?? [] }
+
+    func refresh() {
+        let screens = NSScreen.screens.map { ($0.displayID, $0.cgFrame) }
+        guard screens.count > 1 else { if !map.isEmpty { map = [:] }; return }
+        let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        var m: [CGDirectDisplayID: Set<pid_t>] = [:]
+        for w in list {
+            guard (w[kCGWindowLayer as String] as? Int) == 0,
+                  let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
+            let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+            guard r.width > 60, r.height > 60 else { continue }
+            let c = CGPoint(x: r.midX, y: r.midY)
+            if let s = screens.first(where: { $0.1.contains(c) }) { m[s.0, default: []].insert(pid) }
+        }
+        if m != map { map = m }
     }
 }

@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "لإعادة التشغيل وإيقاف التشغيل وتسجيل الخروج من قائمة ابدأ.";
+NSLocationUsageDescription = "لاسم شبكة Wi-Fi والطقس في موقعك الحالي (مقرّبًا إلى نحو 1 كم).";
+NSLocationWhenInUseUsageDescription = "لاسم شبكة Wi-Fi والطقس في موقعك الحالي (مقرّبًا إلى نحو 1 كم).";
+NSDesktopFolderUsageDescription = "لتلوين المجلدات هناك وفق النمط المختار.";
+NSDocumentsFolderUsageDescription = "لتلوين المجلدات هناك وفق النمط المختار.";
+NSDownloadsFolderUsageDescription = "لتلوين المجلدات هناك وفق النمط المختار.";
+NSBluetoothAlwaysUsageDescription = "لعرض أجهزة بلوتوث والاتصال بها في الإعدادات السريعة.";

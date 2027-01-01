@@ -19,7 +19,7 @@ final class MaximizeManager {
 
     func start() {
         let s = Settings.shared
-        guard s.greenButtonMaximizes || s.minimizeToTaskbar || s.menuBarDelay > 0 || s.closeButtonMode != .normal,
+        guard s.enabled, s.greenButtonMaximizes || s.minimizeToTaskbar || s.menuBarDelay > 0 || s.closeButtonMode != .normal,
               tap == nil else { return }
         guard AXIsProcessTrusted() else {
             // Erneut versuchen, sobald die Bedienungshilfen-Erlaubnis da ist
@@ -111,7 +111,7 @@ final class MaximizeManager {
             // Längere Pause seit dem letzten Anstoßen → Zeit neu starten
             if now.timeIntervalSince(lastTopHit) > 0.35 { topSince = now }
             lastTopHit = now
-            if let since = topSince, now.timeIntervalSince(since) >= delay {
+            if let since = topSince, delay < Settings.optionOnly, now.timeIntervalSince(since) >= delay {
                 topUnlocked = true
                 return pass
             }
@@ -184,16 +184,13 @@ final class MaximizeManager {
         return nil
     }
 
-    /// Anzahl offener, sichtbarer Hauptfenster einer App
+    /// Anzahl offener Hauptfenster einer App – minimierte (auch geparkte) zählen mit,
+    /// denn sie sind ja noch offen.
     static func openWindowCount(_ pid: pid_t) -> Int {
         let el = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(el, 0.15)
         let ws = (el.attr(kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        return ws.filter {
-            $0.string(kAXSubroleAttribute) == (kAXStandardWindowSubrole as String) &&
-            (($0.attr(kAXMinimizedAttribute) as? Bool) ?? false) == false &&
-            !MinimizeManager.shared.isParked($0)
-        }.count
+        return ws.filter { $0.string(kAXSubroleAttribute) == (kAXStandardWindowSubrole as String) }.count
     }
 
     /// ⌘M → eigenes Minimieren
@@ -223,6 +220,23 @@ final class MaximizeManager {
 
     // MARK: Maximieren / Wiederherstellen
 
+    /// Neue Fenster, die eine App „maximiert“ öffnet, aber mit Platz für die (ausgeblendete) Menüleiste:
+    /// oben bis zum Rand ziehen. Alle anderen Fenster bleiben unverändert.
+    func closeTopGap(_ window: AXUIElement) {
+        guard Settings.shared.greenButtonMaximizes,
+              window.string(kAXSubroleAttribute) == (kAXStandardWindowSubrole as String),
+              (window.attr("AXFullScreen") as? Bool) != true,
+              !MinimizeManager.shared.isParked(window),
+              let f = frame(of: window) else { return }
+        let t = maximizedFrame(for: f)
+        let screenBottom = NSScreen.screens.first { $0.cgFrame.contains(CGPoint(x: f.midX, y: f.midY)) }?.cgFrame.maxY ?? t.maxY
+        let fillsWidth = abs(f.minX - t.minX) < 8 && abs(f.width - t.width) < 12
+        let reachesBottom = f.maxY > t.maxY - 12 || abs(f.maxY - screenBottom) < 12
+        let gap = f.minY - t.minY
+        guard fillsWidth, reachesBottom, gap > 2, gap < 60 else { return }
+        set(window, t)
+    }
+
     func toggle(_ window: AXUIElement) {
         guard let frame = frame(of: window) else { return }
         let key = Int(bitPattern: UInt(CFHash(window)))
@@ -249,7 +263,10 @@ final class MaximizeManager {
         let screen = screens.first { $0.frame.contains(center) } ?? primary
         let vf = screen.visibleFrame
         var bottom = vf.minY
-        if screen == primary { bottom = max(screen.frame.minY + reservedHeight, vf.minY) }
+        if screen == primary || Settings.shared.taskbarOnAllScreens {
+            // Blendet die Taskleiste bei maximierten Fenstern aus, geht das Fenster bis ganz unten
+            bottom = Settings.shared.hideWhenTiled ? screen.frame.minY : max(screen.frame.minY + reservedHeight, vf.minY)
+        }
         let top = vf.maxY
         return CGRect(x: vf.minX, y: H - top, width: vf.width, height: top - bottom)
     }

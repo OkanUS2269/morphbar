@@ -53,11 +53,15 @@ final class PreviewController: ObservableObject {
 
     // MARK: Hover-Logik
 
-    func hoverIcon(_ entry: TaskbarEntry, midX: CGFloat) {
+    private var anchorScreen: NSScreen? { NSScreen.screens.first { anchorDisplay != nil && $0.displayID == anchorDisplay } ?? NSScreen.screens.first }
+    private var anchorDisplay: CGDirectDisplayID?
+
+    func hoverIcon(_ entry: TaskbarEntry, midX: CGFloat, display: CGDirectDisplayID? = nil) {
         guard !menuOpen else { return }
         hideWork?.cancel()
         showWork?.cancel()
-        anchorX = (NSScreen.screens.first?.frame.minX ?? 0) + midX
+        anchorDisplay = display
+        anchorX = (anchorScreen?.frame.minX ?? 0) + midX
         if isVisible {
             // Bereits sichtbar: direkt zur nächsten App wechseln
             show(entry)
@@ -110,7 +114,7 @@ final class PreviewController: ObservableObject {
         loadToken += 1
         let token = loadToken
 
-        if !CGPreflightScreenCaptureAccess() && !askedPermission {
+        if !CGPreflightScreenCaptureAccess() && !askedPermission && !Welcome.active {
             askedPermission = true
             UserDefaults.standard.set(true, forKey: "askedScreenCapture")
             CGRequestScreenCaptureAccess()
@@ -189,7 +193,7 @@ final class PreviewController: ObservableObject {
     }
 
     private func placePanel(_ panel: NSPanel, animated: Bool) {
-        guard entry != nil, let screen = NSScreen.screens.first, let host = panel.contentView else { return }
+        guard entry != nil, let screen = anchorScreen, let host = panel.contentView else { return }
         host.layoutSubtreeIfNeeded()
         var size = host.fittingSize
         if size.width < 10 || size.height < 10 {
@@ -239,6 +243,7 @@ final class PreviewController: ObservableObject {
 
     func focus(_ thumb: WindowThumb) {
         guard let app = entry?.app else { return }
+        WindowRim.shared.expect(app.processIdentifier)
         if let w = thumb.element {
             if MinimizeManager.shared.isParked(w) {
                 MinimizeManager.shared.restore(w)
@@ -264,15 +269,18 @@ final class PreviewController: ObservableObject {
 
 struct PreviewView: View {
     @ObservedObject private var c = PreviewController.shared
+    private var radius: CGFloat { Settings.shared.taskbarStyle == .horizon ? 20 : 10 }
 
     var body: some View {
         ZStack {
-            VisualEffect(material: .hudWindow)
-            Color.primary.opacity(0.02)
+            if Settings.shared.glassy { GlassPanel(radius: radius) } else {
+                VisualEffect(material: .hudWindow)
+                Color.primary.opacity(0.02)
+            }
             content.padding(8)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(Settings.shared.glassy ? 0 : 0.14), lineWidth: 0.5))
         .fixedSize()
         .onHover { c.setOverPreview($0) }
     }
@@ -285,7 +293,7 @@ struct PreviewView: View {
                     Image(nsImage: IconCache.shared.icon(for: url)).resizable().frame(width: 20, height: 20)
                 }
                 Text(c.entry?.name ?? "").font(.system(size: 12, weight: .medium))
-                Text("· keine offenen Fenster").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(L("· keine offenen Fenster")).font(.system(size: 12)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
         } else {
@@ -316,7 +324,7 @@ struct ThumbCard: View {
                 }
                 .buttonStyle(.plain)
                 .opacity(hover && thumb.element != nil ? 1 : 0)
-                .help("Fenster schließen")
+                .help(L("Fenster schließen"))
             }
             .frame(width: PreviewController.thumbWidth)
 
@@ -330,9 +338,9 @@ struct ThumbCard: View {
                     VStack(spacing: 6) {
                         if let icon { Image(nsImage: IconCache.shared.icon(for: icon)).resizable().frame(width: 36, height: 36) }
                         if thumb.minimized {
-                            Text("Minimiert").font(.caption2).foregroundStyle(.secondary)
+                            Text(L("Minimiert")).font(.caption2).foregroundStyle(.secondary)
                         } else if !canCapture {
-                            Text("Vorschau: Bildschirmaufnahme erlauben").font(.caption2).foregroundStyle(.secondary)
+                            Text(L("Vorschau: Bildschirmaufnahme erlauben")).font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -340,7 +348,7 @@ struct ThumbCard: View {
             .frame(width: PreviewController.thumbWidth, height: PreviewController.thumbHeight)
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(hover ? 0.09 : 0)))
+        .background(RoundedRectangle(cornerRadius: Settings.shared.taskbarStyle == .horizon ? 13 : 7, style: .continuous).fill(Color.primary.opacity(hover ? 0.09 : 0)))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { PreviewController.shared.focus(thumb) }

@@ -13,7 +13,7 @@ final class WindowGuard {
     var isTrusted: Bool { AXIsProcessTrusted() }
 
     func start(prompt: Bool) {
-        guard Settings.shared.keepWindowsAbove || Settings.shared.minimizeToTaskbar else { return }
+        guard Settings.shared.enabled, Settings.shared.keepWindowsAbove || Settings.shared.minimizeToTaskbar else { return }
         if AXIsProcessTrusted() {
             setup()
             return
@@ -38,13 +38,18 @@ final class WindowGuard {
 
     private var didSetup = false
     private func setup() {
+        guard Settings.shared.enabled else { return }
         if !didSetup {
             didSetup = true
             let nc = NSWorkspace.shared.notificationCenter
             nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] n in
                 if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
                     // kurz warten, bis die App ihre AX-Schnittstelle bereit hat
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.observe(app) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        self?.observe(app)
+                        self?.closeTopGaps(of: app.processIdentifier)
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self?.closeTopGaps(of: app.processIdentifier) }
                 }
             }
             nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] n in
@@ -67,7 +72,7 @@ final class WindowGuard {
 
     private func observe(_ app: NSRunningApplication) {
         let pid = app.processIdentifier
-        guard pid != myPID, observers[pid] == nil else { return }
+        guard Settings.shared.enabled, pid != myPID, observers[pid] == nil else { return }
 
         var observer: AXObserver?
         let callback: AXObserverCallback = { _, element, notification, _ in
@@ -98,6 +103,10 @@ final class WindowGuard {
         if notification == (kAXWindowCreatedNotification as String) {
             // Neue Fenster, die eine App an ihrer alten (geparkten) Position öffnet, sichtbar machen
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { MinimizeManager.shared.rescueIfOffscreen(element) }
+            // Öffnet die App maximiert, aber mit Lücke oben (Platz der Menüleiste) → ganz nach oben ziehen
+            for delay in [0.1, 0.4, 0.9] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MaximizeManager.shared.closeTopGap(element) }
+            }
         }
         let key = Int(bitPattern: UInt(CFHash(element)))
         // Ereignisse, die durch unsere eigene Korrektur entstehen, ignorieren
@@ -116,6 +125,12 @@ final class WindowGuard {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
+    /// Beim Start einer App: bereits geöffnete „fast maximierte“ Fenster nach oben ziehen
+    func closeTopGaps(of pid: pid_t) {
+        let appEl = AXUIElementCreateApplication(pid)
+        for w in (appEl.attr(kAXWindowsAttribute) as? [AXUIElement]) ?? [] { MaximizeManager.shared.closeTopGap(w) }
+    }
+
     private func fixAllWindows(of pid: pid_t) {
         let appEl = AXUIElementCreateApplication(pid)
         var value: CFTypeRef?
@@ -129,8 +144,7 @@ final class WindowGuard {
 
     @discardableResult
     private func fix(window: AXUIElement, onlyLarge: Bool) -> Bool {
-        guard Settings.shared.keepWindowsAbove,
-              let screen = NSScreen.screens.first else { return false }
+        guard Settings.shared.keepWindowsAbove else { return false }
 
         // Vollbild-Fenster in Ruhe lassen
         var fs: CFTypeRef?
@@ -143,24 +157,31 @@ final class WindowGuard {
 
         guard var pos = point(window), var size = size(window) else { return false }
 
-        // AX-Koordinaten: Ursprung oben links am Hauptbildschirm
-        let screenFrame = screen.frame
-        guard pos.x < screenFrame.maxX, pos.x + size.width > screenFrame.minX else { return false } // anderer Bildschirm
-        let limit = screenFrame.height - reservedHeight
+        // Bildschirm, auf dem die Fenstermitte liegt (AX-Koordinaten: Ursprung oben links am Hauptbildschirm)
+        let center = CGPoint(x: pos.x + size.width / 2, y: pos.y + min(size.height / 2, 40))
+        guard let screen = NSScreen.screens.first(where: { $0.cgFrame.contains(center) }) else { return false }
+        // Ohne Taskleiste auf diesem Bildschirm nichts tun
+        if screen != NSScreen.screens.first && !Settings.shared.taskbarOnAllScreens { return false }
+        // Die Taskleiste macht selbst Platz (blendet aus) – Fenster dürfen bis ganz unten reichen
+        if Settings.shared.hideWhenTiled { return false }
+
+        let S = screen.cgFrame
+        let limit = S.maxY - reservedHeight
         let bottom = pos.y + size.height
         guard bottom > limit + 1 else { return false }
 
-        let menuBar = screenFrame.maxY - screen.visibleFrame.maxY
+        let menuBarH = screen.frame.maxY - screen.visibleFrame.maxY
+        let top = S.minY + menuBarH
         if onlyLarge {
             // Beim reinen Verschieben nur eingreifen, wenn das Fenster fast die ganze Höhe einnimmt (= maximiert/gekachelt)
-            guard size.height >= screenFrame.height - menuBar - reservedHeight - 40 else { return false }
+            guard size.height >= S.height - menuBarH - reservedHeight - 40 else { return false }
         }
 
         // Fenster wurde fast komplett nach unten geschoben – nicht verkleinern
         if pos.y >= limit - 120 { return false }
 
-        let movePos = pos.y < menuBar
-        if movePos { pos.y = menuBar }
+        let movePos = pos.y < top
+        if movePos { pos.y = top }
         size.height = limit - pos.y
         // Erst verkleinern, dann ggf. verschieben – vermeidet ein Zwischenbild, das über den Rand ragt
         setSize(window, size)

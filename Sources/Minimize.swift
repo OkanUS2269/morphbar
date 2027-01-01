@@ -12,7 +12,9 @@ final class MinimizeManager {
         let frame: CGRect          // AX-Koordinaten (oben links)
         let pid: pid_t
     }
-    private var parked: [Parked] = []
+    private var parked: [Parked] = [] {
+        didSet { DispatchQueue.main.async { [weak self] in self?.updateCornerCover() } }
+    }
     private var observing = false
     /// Aktivierungen, die die Taskleiste selbst auslöst, sollen keine Fenster zurückholen
     private var ownActivationUntil = Date.distantPast
@@ -34,6 +36,49 @@ final class MinimizeManager {
         focusNext(after: pid)
     }
 
+    // MARK: Desktop anzeigen (wie Windows: 1. Klick alles weg, 2. Klick alles zurück)
+
+    private var desktopWindows: [AXUIElement] = []
+    private var desktopFrontPID: pid_t?
+
+    func toggleDesktop() {
+        startObserving()
+        let stillParked = desktopWindows.filter { isParked($0) }
+        if !stillParked.isEmpty {
+            ownActivationUntil = Date().addingTimeInterval(0.8)
+            for w in stillParked {
+                guard let idx = parked.firstIndex(where: { CFEqual($0.window, w) }) else { continue }
+                setPosition(w, parked.remove(at: idx).frame.origin)
+            }
+            desktopWindows.removeAll()
+            if let pid = desktopFrontPID { NSRunningApplication(processIdentifier: pid)?.activate() }
+            TaskbarModel.shared.objectWillChange.send()
+            return
+        }
+        desktopWindows.removeAll()
+        let me = ProcessInfo.processInfo.processIdentifier
+        desktopFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        for app in NSWorkspace.shared.runningApplications
+        where app.activationPolicy == .regular && !app.isHidden && app.processIdentifier != me {
+            let el = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(el, 0.15)
+            guard let ws = el.attr(kAXWindowsAttribute) as? [AXUIElement] else { continue }
+            for w in ws where !isParked(w)
+                && w.string(kAXSubroleAttribute) == (kAXStandardWindowSubrole as String)
+                && ((w.attr(kAXMinimizedAttribute) as? Bool) ?? false) == false {
+                guard let frame = axFrame(w), frame.minY < primaryHeight - 40 else { continue }
+                parked.append(Parked(window: w, frame: frame, pid: app.processIdentifier))
+                setPosition(w, parkingSpot(for: frame.size))
+                desktopWindows.append(w)
+            }
+        }
+        ownActivationUntil = Date().addingTimeInterval(0.8)
+        if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
+            finder.activate()
+        }
+        TaskbarModel.shared.objectWillChange.send()
+    }
+
     /// Wie bei AeroSpace: Das Fenster wird so in eine untere Ecke geschoben, dass nur 1 Pixel auf dem
     /// Bildschirm bleibt (ganz hinaus lässt macOS nicht zu). Das Pixel liegt unsichtbar hinter der Taskleiste.
     /// Liegt an der Ecke ein anderer Monitor, wird die andere Ecke genommen.
@@ -49,6 +94,20 @@ final class MinimizeManager {
         if free(CGPoint(x: f.maxX + 1, y: f.minY + 1)) { return bottomRight }
         if free(CGPoint(x: f.minX - 1, y: f.minY + 1)) { return bottomLeft }
         return bottomRight
+    }
+
+    /// macOS lässt die Titelleiste nicht unter den Bildschirmrand: Es bleibt ein 1 px breiter Streifen
+    /// (so hoch wie die Titelleiste) sichtbar. Den verdeckt ein Mini-Fenster mit den Pixeln des Hintergrundbilds.
+    private func updateCornerCover() {
+        var rightH: CGFloat = 0, leftH: CGFloat = 0
+        let screenMinX = NSScreen.screens.first?.frame.minX ?? 0
+        for p in parked {
+            guard let f = axFrame(p.window) else { continue }
+            let visible = primaryHeight - f.minY
+            guard visible > 0, visible < 200 else { continue }
+            if f.minX >= screenMinX { rightH = max(rightH, visible) } else { leftH = max(leftH, visible) }
+        }
+        CornerCover.shared.update(rightHeight: rightH, leftHeight: leftH)
     }
 
     func isParked(_ window: AXUIElement) -> Bool {
@@ -164,5 +223,54 @@ final class MinimizeManager {
         AXValueGetValue(pv as! AXValue, .cgPoint, &p)
         AXValueGetValue(sv as! AXValue, .cgSize, &s)
         return CGRect(origin: p, size: s)
+    }
+}
+
+/// Winzige, durchklickbare Fenster in den unteren Ecken, die genau das Hintergrundbild zeigen.
+final class CornerCover {
+    static let shared = CornerCover()
+    private var panels: [Bool: NSPanel] = [:]
+    private var wanted: [Bool: NSRect] = [:]
+
+    func update(rightHeight: CGFloat, leftHeight: CGFloat) {
+        place(height: rightHeight, atRight: true)
+        place(height: leftHeight, atRight: false)
+    }
+
+    private func place(height: CGFloat, atRight: Bool) {
+        guard height > 0, let screen = NSScreen.screens.first else {
+            wanted[atRight] = nil
+            panels[atRight]?.orderOut(nil)
+            return
+        }
+        let f = screen.frame
+        let h = ceil(height) + 1
+        let rect = NSRect(x: atRight ? f.maxX - 1 : f.minX, y: f.minY, width: 1, height: h)
+        wanted[atRight] = rect
+        Wallpaper.shared.sharpImage(for: rect, screen: screen) { img in
+            guard self.wanted[atRight] == rect else { return }
+            // Ohne Hintergrundbild (z. B. nur Farbe) lieber nichts zeigen als einen schwarzen Strich
+            guard let img else { self.panels[atRight]?.orderOut(nil); return }
+            let p = self.panels[atRight] ?? self.make()
+            self.panels[atRight] = p
+            p.setFrame(rect, display: false)
+            (p.contentView as! NSImageView).image = img
+            p.orderFrontRegardless()
+        }
+    }
+
+    private func make() -> NSPanel {
+        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue + 1)
+        p.ignoresMouseEvents = true
+        p.hasShadow = false
+        p.isOpaque = true
+        p.backgroundColor = .black
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        p.isReleasedWhenClosed = false
+        let iv = NSImageView()
+        iv.imageScaling = .scaleAxesIndependently
+        p.contentView = iv
+        return p
     }
 }

@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "Für Neustart, Herunterfahren und Abmelden aus dem Startmenü.";
+NSLocationUsageDescription = "Für den Namen des WLAN-Netzwerks und das Wetter am aktuellen Ort (auf etwa 1 km gerundet).";
+NSLocationWhenInUseUsageDescription = "Für den Namen des WLAN-Netzwerks und das Wetter am aktuellen Ort (auf etwa 1 km gerundet).";
+NSDesktopFolderUsageDescription = "Um die Ordner dort passend zum gewählten Stil zu färben.";
+NSDocumentsFolderUsageDescription = "Um die Ordner dort passend zum gewählten Stil zu färben.";
+NSDownloadsFolderUsageDescription = "Um die Ordner dort passend zum gewählten Stil zu färben.";
+NSBluetoothAlwaysUsageDescription = "Zum Anzeigen und Verbinden deiner Bluetooth-Geräte in den Schnelleinstellungen.";

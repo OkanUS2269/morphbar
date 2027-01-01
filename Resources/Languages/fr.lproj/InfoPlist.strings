@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "Pour redémarrer, éteindre et fermer la session depuis le menu Démarrer.";
+NSLocationUsageDescription = "Pour le nom du réseau Wi-Fi et la météo à votre position (arrondie à environ 1 km).";
+NSLocationWhenInUseUsageDescription = "Pour le nom du réseau Wi-Fi et la météo à votre position (arrondie à environ 1 km).";
+NSDesktopFolderUsageDescription = "Pour y colorer les dossiers selon le style choisi.";
+NSDocumentsFolderUsageDescription = "Pour y colorer les dossiers selon le style choisi.";
+NSDownloadsFolderUsageDescription = "Pour y colorer les dossiers selon le style choisi.";
+NSBluetoothAlwaysUsageDescription = "Pour afficher et connecter vos appareils Bluetooth dans les paramètres rapides.";

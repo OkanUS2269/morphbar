@@ -1,0 +1,7 @@
+NSAppleEventsUsageDescription = "Başlat menüsünden yeniden başlatma, kapatma ve oturumu kapatma için.";
+NSLocationUsageDescription = "Wi-Fi ağınızın adı ve bulunduğunuz yerin hava durumu için (yaklaşık 1 km’ye yuvarlanır).";
+NSLocationWhenInUseUsageDescription = "Wi-Fi ağınızın adı ve bulunduğunuz yerin hava durumu için (yaklaşık 1 km’ye yuvarlanır).";
+NSDesktopFolderUsageDescription = "Oradaki klasörleri seçilen stile göre renklendirmek için.";
+NSDocumentsFolderUsageDescription = "Oradaki klasörleri seçilen stile göre renklendirmek için.";
+NSDownloadsFolderUsageDescription = "Oradaki klasörleri seçilen stile göre renklendirmek için.";
+NSBluetoothAlwaysUsageDescription = "Bluetooth aygıtlarınızı hızlı ayarlarda göstermek ve bağlamak için.";

@@ -11,22 +11,42 @@ final class StartMenuController: ObservableObject {
     static let shared = StartMenuController()
     @Published private(set) var isOpen = false
     @Published var focusToken = 0
+    @Published private(set) var frame: NSRect = .zero
 
     private var panel: KeyPanel?
     private var monitor: Any?
     private var previousApp: NSRunningApplication?
-    private let size = NSSize(width: 640, height: 690)
+    /// Größe je nach Stil
+    private var size: NSSize {
+        switch Settings.shared.taskbarStyle {
+        case .win11: return NSSize(width: 640, height: 690)
+        case .win10: return NSSize(width: 660, height: 600)
+        case .win7: return NSSize(width: 430, height: 540)
+        case .xp: return NSSize(width: 420, height: 500)
+        case .linux: return NSSize(width: 560, height: 540)
+        case .horizon: return NSSize(width: 640, height: 640)
+        }
+    }
 
-    func toggle() { isOpen ? close() : open(focusSearch: false) }
+    func toggle(on display: CGDirectDisplayID? = nil) { isOpen ? close() : open(focusSearch: false, on: display) }
 
-    func open(focusSearch: Bool) {
+    func open(focusSearch: Bool, on display: CGDirectDisplayID? = nil) {
         if isOpen { focusToken += 1; return }
+        FlyoutController.shared.close()
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        guard let screen = NSScreen.screens.first else { return }
+        guard let screen = NSScreen.screens.first(where: { display != nil && $0.displayID == display }) ?? NSScreen.screens.first else { return }
         let f = screen.frame
-        let target = NSRect(x: f.midX - size.width / 2, y: f.minY + taskbarHeight + 12, width: size.width, height: size.height)
+        let style = Settings.shared.taskbarStyle
+        // Symbole links → Startmenü auch links (ältere Stile direkt an der Ecke, wie bei Windows)
+        let left = style != .horizon && (Settings.shared.alignment == .left || style.forcesLeft)
+        let gap: CGFloat = style == .win11 ? 12 : style == .horizon ? Horizon.margin : (style == .linux ? 4 : 0)
+        let x = left ? (rightToLeft ? f.maxX - gap - size.width : f.minX + gap) : f.midX - size.width / 2
+        let target = NSRect(x: x, y: f.minY + taskbarHeight + gap, width: size.width, height: size.height)
+        panel.hasShadow = true
+        panel.contentView?.layer?.cornerRadius = style.menuCornerRadius
 
+        frame = target
         previousApp = NSWorkspace.shared.frontmostApplication
         TaskbarModel.shared.rescanApps()
         isOpen = true
@@ -55,7 +75,7 @@ final class StartMenuController: ObservableObject {
         let frame = panel.frame
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.14
-            panel.animator().setFrame(frame.offsetBy(dx: 0, dy: -30), display: true)
+            if frame != panel.screen?.frame { panel.animator().setFrame(frame.offsetBy(dx: 0, dy: -30), display: true) }
             panel.animator().alphaValue = 0
         }, completionHandler: {
             panel.orderOut(nil)
@@ -100,22 +120,17 @@ struct StartMenuView: View {
     @State private var showAll = false
     @State private var powerHover = false
     @FocusState private var searchFocused: Bool
+    @ObservedObject private var settings = Settings.shared
 
-    private var results: [AppItem] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return [] }
-        return model.allApps
-            .filter { $0.name.localizedCaseInsensitiveContains(q) }
-            .sorted { a, b in
-                let ap = a.name.lowercased().hasPrefix(q.lowercased()), bp = b.name.lowercased().hasPrefix(q.lowercased())
-                return ap != bp ? ap : a.name < b.name
-            }
-    }
+    private var results: [AppItem] { model.searchApps(query) }
 
     var body: some View {
+        if settings.taskbarStyle == .win11 { modern } else if settings.taskbarStyle == .horizon { HorizonLibrary() } else { ClassicStartMenu(style: settings.taskbarStyle) }
+    }
+
+    private var modern: some View {
         ZStack {
-            VisualEffect(material: .hudWindow)
-            Color.primary.opacity(0.02)
+            StartMenuBackground(frame: controller.frame)
             VStack(spacing: 0) {
                 searchField.padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 20)
                 Group {
@@ -127,7 +142,7 @@ struct StartMenuView: View {
                 footer
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(settings.glass ? 0 : 0.14), lineWidth: 0.5))
         .onChange(of: controller.focusToken) { _, _ in
             query = ""; showAll = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { searchFocused = true }
@@ -137,12 +152,12 @@ struct StartMenuView: View {
     private var searchField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Nach Apps, Einstellungen und Dokumenten suchen", text: $query)
+            TextField(L("Nach Apps, Einstellungen und Dokumenten suchen"), text: $query)
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
                 .onSubmit { if let first = results.first { controller.launch(first) } }
         }
-        .font(.system(size: 13))
+        .font(.ui(size: 13))
         .padding(.horizontal, 14)
         .frame(height: 36)
         .background(Capsule().fill(Color.primary.opacity(0.07)))
@@ -151,12 +166,12 @@ struct StartMenuView: View {
 
     private func header(_ title: String, button: String, action: @escaping () -> Void) -> some View {
         HStack {
-            Text(title).font(.system(size: 13, weight: .semibold))
+            Text(title).font(.ui(size: 13, weight: .semibold))
             Spacer()
             Button(action: action) {
                 HStack(spacing: 4) {
-                    Text(button).font(.system(size: 12))
-                    Image(systemName: button.hasPrefix("Zurück") ? "chevron.left" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                    Text(button).font(.ui(size: 12))
+                    Image(systemName: button.hasPrefix(L("Zurück")) ? "chevron.left" : "chevron.right").flipsForRightToLeftLayoutDirection(true).font(.system(size: 9, weight: .semibold))
                 }
             }
             .buttonStyle(HoverButtonStyle(width: nil, height: 24))
@@ -167,7 +182,7 @@ struct StartMenuView: View {
 
     private var pinned: some View {
         VStack(spacing: 0) {
-            header("Angeheftet", button: "Alle Apps") { withAnimation(.easeOut(duration: 0.2)) { showAll = true } }
+            header(L("Angeheftet"), button: L("Alle Apps")) { withAnimation(.easeOut(duration: 0.2)) { showAll = true } }
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(88), spacing: 4), count: 6), spacing: 6) {
                     ForEach(model.startItems()) { app in tile(app) }
@@ -177,13 +192,13 @@ struct StartMenuView: View {
             .frame(height: 330)
 
             HStack {
-                Text("Empfohlen").font(.system(size: 13, weight: .semibold))
+                Text(L("Empfohlen")).font(.ui(size: 13, weight: .semibold))
                 Spacer()
             }
             .padding(.horizontal, 48).padding(.top, 8).padding(.bottom, 6)
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 2) {
-                ForEach(recentlyRunning.prefix(4)) { app in row(app, subtitle: "Zuletzt verwendet") }
+                ForEach(recentlyRunning.prefix(4)) { app in row(app, subtitle: L("Zuletzt verwendet")) }
             }
             .padding(.horizontal, 36)
         }
@@ -196,12 +211,12 @@ struct StartMenuView: View {
 
     private var allApps: some View {
         VStack(spacing: 0) {
-            header("Alle Apps", button: "Zurück") { withAnimation(.easeOut(duration: 0.2)) { showAll = false } }
+            header(L("Alle Apps"), button: L("Zurück")) { withAnimation(.easeOut(duration: 0.2)) { showAll = false } }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
                     let groups = Dictionary(grouping: model.allApps) { String($0.name.prefix(1)).uppercased() }
                     ForEach(groups.keys.sorted(), id: \.self) { letter in
-                        Text(letter).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                        Text(letter).font(.ui(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                             .padding(.leading, 14).padding(.top, 10).padding(.bottom, 4)
                         ForEach(groups[letter] ?? []) { app in row(app, subtitle: nil) }
                     }
@@ -214,11 +229,11 @@ struct StartMenuView: View {
 
     private var searchResults: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(results.isEmpty ? "Keine Ergebnisse" : "Beste Übereinstimmung")
-                .font(.system(size: 13, weight: .semibold)).padding(.horizontal, 48).padding(.bottom, 8)
+            Text(results.isEmpty ? L("Keine Ergebnisse") : L("Beste Übereinstimmung"))
+                .font(.ui(size: 13, weight: .semibold)).padding(.horizontal, 48).padding(.bottom, 8)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(results) { app in row(app, subtitle: "App") }
+                    ForEach(results) { app in row(app, subtitle: L("App")) }
                 }
                 .padding(.horizontal, 34)
             }
@@ -228,7 +243,7 @@ struct StartMenuView: View {
                     if let u = URL(string: "https://www.google.com/search?q=\(q)") { NSWorkspace.shared.open(u) }
                     controller.close(restoreFocus: false)
                 } label: {
-                    Label("„\(query)“ im Web suchen", systemImage: "globe")
+                    Label(L("„\(query)“ im Web suchen"), systemImage: "globe")
                 }
                 .buttonStyle(HoverButtonStyle(width: nil, height: 32))
                 .padding(.horizontal, 40)
@@ -240,7 +255,7 @@ struct StartMenuView: View {
         Button { controller.launch(app) } label: {
             VStack(spacing: 6) {
                 Image(nsImage: IconCache.shared.icon(for: app.url)).resizable().interpolation(.high).frame(width: 36, height: 36)
-                Text(app.name).font(.system(size: 11)).lineLimit(1).truncationMode(.tail).frame(maxWidth: 80)
+                Text(app.name).font(.ui(size: 11)).lineLimit(1).truncationMode(.tail).frame(maxWidth: 80)
             }
         }
         .buttonStyle(HoverButtonStyle(width: 88, height: 76))
@@ -252,8 +267,8 @@ struct StartMenuView: View {
             HStack(spacing: 12) {
                 Image(nsImage: IconCache.shared.icon(for: app.url)).resizable().interpolation(.high).frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(app.name).font(.system(size: 12))
-                    if let subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary) }
+                    Text(app.name).font(.ui(size: 12))
+                    if let subtitle { Text(subtitle).font(.ui(size: 11)).foregroundStyle(.secondary) }
                 }
                 Spacer()
             }
@@ -266,10 +281,10 @@ struct StartMenuView: View {
     @ViewBuilder
     private func appMenu(_ app: AppItem) -> some View {
         if let bid = app.bundleID {
-            Button(model.pinnedStart.contains(bid) ? "Von Start lösen" : "An Start anheften") { model.toggleStartPin(bid) }
-            Button(model.pinnedTaskbar.contains(bid) ? "Von Taskleiste lösen" : "An Taskleiste anheften") { model.toggleTaskbarPin(bid) }
+            Button(model.pinnedStart.contains(bid) ? L("Von Start lösen") : L("An Start anheften")) { model.toggleStartPin(bid) }
+            Button(model.pinnedTaskbar.contains(bid) ? L("Von Taskleiste lösen") : L("An Taskleiste anheften")) { model.toggleTaskbarPin(bid) }
         }
-        Button("Im Finder anzeigen") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
+        Button(L("Im Finder anzeigen")) { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
     }
 
     private var footer: some View {
@@ -281,10 +296,10 @@ struct StartMenuView: View {
                 HStack(spacing: 10) {
                     ZStack {
                         Circle().fill(LinearGradient(colors: [.gray.opacity(0.6), .gray.opacity(0.35)], startPoint: .top, endPoint: .bottom))
-                        Text(initials).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        Text(initials).font(.ui(size: 12, weight: .semibold)).foregroundStyle(.white)
                     }
                     .frame(width: 32, height: 32)
-                    Text(NSFullUserName()).font(.system(size: 12))
+                    Text(NSFullUserName()).font(.ui(size: 12))
                 }
             }
             .buttonStyle(HoverButtonStyle(width: nil, height: 44))
@@ -294,17 +309,17 @@ struct StartMenuView: View {
             Button { SettingsWindow.show(); controller.close(restoreFocus: false) } label: {
                 Image(systemName: "gearshape").font(.system(size: 15))
             }
-            .buttonStyle(HoverButtonStyle(width: 40, height: 40)).help("Taskleisteneinstellungen")
+            .buttonStyle(HoverButtonStyle(width: 40, height: 40)).help(L("Taskleisteneinstellungen"))
 
             Menu {
-                Button { SystemActions.lock() } label: { Label("Sperren", systemImage: "lock") }
-                Button { SystemActions.logout() } label: { Label("Abmelden", systemImage: "rectangle.portrait.and.arrow.right") }
+                Button { SystemActions.lock() } label: { Label(L("Sperren"), systemImage: "lock") }
+                Button { SystemActions.logout() } label: { Label(L("Abmelden"), systemImage: "rectangle.portrait.and.arrow.right") }
                 Divider()
-                Button { SystemActions.sleep() } label: { Label("Ruhezustand", systemImage: "moon") }
-                Button { SystemActions.restart() } label: { Label("Neu starten", systemImage: "arrow.clockwise") }
-                Button { SystemActions.shutdown() } label: { Label("Herunterfahren", systemImage: "power") }
+                Button { SystemActions.sleep() } label: { Label(L("Ruhezustand"), systemImage: "moon") }
+                Button { SystemActions.restart() } label: { Label(L("Neu starten"), systemImage: "arrow.clockwise") }
+                Button { SystemActions.shutdown() } label: { Label(L("Herunterfahren"), systemImage: "power") }
                 Divider()
-                Button("Taskleiste beenden") { NSApp.terminate(nil) }
+                Button(L("Morphbar beenden")) { NSApp.terminate(nil) }
             } label: {
                 Image(systemName: "power").font(.system(size: 15))
             }
@@ -313,11 +328,11 @@ struct StartMenuView: View {
             .frame(width: 40, height: 40)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(powerHover ? 0.09 : 0)))
             .onHover { powerHover = $0 }
-            .help("Ein/Aus")
+            .help(L("Ein/Aus"))
         }
         .padding(.horizontal, 40)
         .frame(height: 64)
-        .background(Color.primary.opacity(0.05))
+        .background(Color.primary.opacity(settings.glass ? 0 : 0.05))
         .overlay(Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5), alignment: .top)
     }
 

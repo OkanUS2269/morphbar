@@ -1,11 +1,18 @@
-# Taskleiste
+# Morphbar
 
-A Windows 11–style taskbar for macOS — with a touch of Apple.
+A taskbar for macOS that changes its look: Windows 11, 10, 7, XP, Linux (KDE) or its own Apple-inspired style.
 *Deutsche Version weiter unten.*
 
-Taskleiste replaces the macOS Dock with a centered taskbar at the bottom of the screen: Start menu, pinned and running apps, window previews, a system tray with quick settings, and Windows-like window management (maximize, minimize to taskbar). It is a native Swift/SwiftUI app with no dependencies.
+Morphbar replaces the macOS Dock with a centered taskbar at the bottom of the screen: Start menu, pinned and running apps, window previews, a system tray with quick settings, and Windows-like window management (maximize, minimize to taskbar). It is a native Swift/SwiftUI app with no dependencies.
 
 ## Features
+
+**Styles**
+- Windows 11, Windows 11 Glass, Windows 10, Windows 7, Windows XP, Linux (KDE) and *Horizon*, an original Apple-inspired design with floating glass islands
+- Each style brings its own Start menu, flyouts, window switcher and icons, all drawn in code
+- Optional matching wallpaper, light/dark mode, accent color, Finder folder colors and deeper blacks
+- Save complete looks as your own designs and switch with one click
+- One master switch turns everything off and brings regular macOS back
 
 **Taskbar**
 - Centered (or left-aligned) icons, adjustable size (small → extra large)
@@ -16,6 +23,9 @@ Taskleiste replaces the macOS Dock with a centered taskbar at the bottom of the 
 - Right-click menus for apps (pin/unpin, show in Finder, hide, quit) and for the taskbar itself
 - Translucent background that follows light/dark mode; optional "Mica" mode using your blurred wallpaper
 - "Show desktop" strip at the far right
+- A taskbar on **every display**: secondary taskbars show either all apps or only the apps with windows on that display
+- Optional **weather widget** (current location or a fixed city, data from [Open-Meteo](https://open-meteo.com)) with an hourly and 5-day forecast flyout
+- Auto-hide, plus optional hiding in full-screen apps or when two windows are tiled side by side
 - **Auto-hide:** slides away and reappears when the mouse touches the bottom edge (stays visible while a menu, the Start menu or a preview is open)
 - Search like Windows 11: icon only, icon + "Search" label, or a wide search box — in light or dark
 - Light or dark taskbar, independent of the macOS appearance
@@ -38,36 +48,41 @@ Taskleiste replaces the macOS Dock with a centered taskbar at the bottom of the 
 - Red button **quits the app** like ⌘Q (or only when it's the last window); Finder and dialogs close normally, hold ⌥ for a plain close
 - **Instant minimize** with no animation (yellow button, ⌘M or a taskbar click); windows come back just as fast
 - Maximized or tiled windows never slide under the taskbar
+- **Alt + Tab** (⌥ Tab, optionally ⌘ Tab) with window previews in the chosen style
 
 **macOS integration**
 - Optionally hide the Dock completely and auto-hide the menu bar (both restored when you quit)
-- **Menu bar delay:** when the menu bar is auto-hidden, brushing the top edge no longer reveals it; push against the edge for 0.3–10 s to open it, or hold ⌥ (Option) while moving up to open it instantly
+- **Menu bar delay:** when the menu bar is auto-hidden, brushing the top edge no longer reveals it; it opens after up to 1 s, or only while you hold ⌥ (Option)
 - Launch at login
+
+**Languages**
+- Follows the macOS language: English, German, French, Spanish, Turkish and Arabic (mirrored, right to left). Any other language falls back to English
+- To add one, copy `Resources/Languages/en.lproj` and translate the right-hand side
 
 ## Requirements
 
-- macOS 14 Sonoma or later (tested on macOS 15 Sequoia, Intel)
+- macOS 14 Sonoma or later (tested on macOS 15 Sequoia, Intel; Apple silicon builds are untested)
 - Xcode Command Line Tools (`xcode-select --install`) to build
 
 ## Build & run
 
 ```bash
 ./build.sh
-open build/Taskleiste.app
+open build/Morphbar.app
 ```
 
-Copy `build/Taskleiste.app` to `/Applications` to keep it. Right-click the taskbar → *Taskbar settings* for all options; *Quit taskbar* is in the same menu.
+Copy `build/Morphbar.app` to `/Applications` to keep it. Right-click the taskbar → *Taskbar settings* for all options. To build for the other architecture, run `ARCH=arm64 ./build.sh` or `ARCH=x86_64 ./build.sh`.
 
 ## Permissions
 
-macOS will ask for these the first time a feature needs them:
+A welcome window asks for these on first launch:
 
 | Permission | Used for |
 |---|---|
 | Accessibility | keeping windows above the taskbar, green-button maximize, instant minimize, menu-bar app menus, window previews |
 | Screen Recording | thumbnails in window previews |
 | Bluetooth | listing and connecting Bluetooth devices in quick settings |
-| Location Services | macOS only reveals the Wi-Fi network name to apps with location access; the location itself is never used |
+| Location Services | macOS only reveals the Wi-Fi network name to apps with location access; the weather widget uses your location rounded to ~1 km (or a fixed city you enter) |
 | Automation (System Events) | restart / shut down / log out, auto-hiding the menu bar |
 
 ## How it works (and limitations)
@@ -78,26 +93,41 @@ macOS has no API for third-party taskbars, so some features use workarounds:
 - **Instant minimize:** a real macOS minimize always plays the Dock animation. Instead, the window is moved into the bottom-right corner, leaving only 1 px on screen (macOS doesn't allow fully off-screen windows; the same trick is used by window managers like AeroSpace). Other apps still consider the window open, and Mission Control may show it. If the taskbar ever crashes, the next launch moves stranded windows back on screen.
 - **Windows above the taskbar:** macOS reserves no space for third-party bars, so windows are resized after they're maximized.
 - A few undocumented system functions are used: changing the cursor from a background app, freezing screen updates during a maximize so it happens in one step, and Bluetooth power on/off (the same function the `blueutil` tool uses).
+- **Joining Wi-Fi networks:** macOS doesn't share its saved Wi-Fi passwords with other apps, so you enter a password once in quick settings. After a successful connection it is kept in your login keychain.
 - Menu-bar apps that show a popover window instead of a menu can't be moved down to the taskbar; their original menu opens at the top.
-- **Menu bar delay:** macOS reveals the hidden menu bar when the cursor is within the top ~3 px, with no setting for a delay. The taskbar holds the cursor 5 px below the edge until you've pushed against it for the chosen time.
-- Only the main display gets a taskbar.
+- **Menu bar delay:** macOS reveals the hidden menu bar when the cursor is within the top ~3 px, with no setting for a delay. The taskbar holds the cursor 5 px below the edge until the chosen time is up or ⌥ is held.
 
 ## Project structure
 
 | File | Contents |
 |---|---|
-| `Sources/main.swift` | App start, taskbar window, settings window |
+| `Sources/main.swift` | App start, taskbar windows |
+| `Sources/SettingsView.swift` | Settings window |
+| `Sources/Themes.swift`, `StyledIcons.swift`, `Glass.swift` | Styles, drawn icons and glass effect |
+| `Sources/Horizon.swift`, `WindowFloor.swift` | The Horizon style |
+| `Sources/StartMenuStyles.swift`, `Flyouts.swift` | Start menus and flyouts of the other styles |
+| `Sources/AltTab.swift` | Window switcher |
+| `Sources/SystemLook.swift`, `FolderIcons.swift` | Wallpaper, accent color, sounds, folder colors |
+| `Sources/Designs.swift` | Saved designs |
+| `Sources/Welcome.swift` | First launch and permissions |
+| `Sources/Language.swift` | Translations and dates |
 | `Sources/TaskbarView.swift` | Taskbar UI, icons, drag to reorder, clock and tray |
 | `Sources/StartMenu.swift` | Start menu |
 | `Sources/Model.swift` | App catalog, pinned/running apps, settings, Dock and menu-bar control |
 | `Sources/QuickSettings.swift` | Wi-Fi / Bluetooth / volume quick settings |
+| `Sources/WiFiPasswords.swift` | Remembers Wi-Fi passwords entered in quick settings (login keychain) |
 | `Sources/TrayExtras.swift` | Hidden icons: mirrors menu-bar app menus |
 | `Sources/WindowPreview.swift` | Hover window previews |
 | `Sources/WindowGuard.swift` | Keeps windows above the taskbar |
 | `Sources/Maximize.swift` | Green-button maximize, ⌘M / yellow-button interception |
 | `Sources/Minimize.swift` | Instant minimize and restore |
+| `Sources/Weather.swift` | Weather widget and forecast flyout |
 | `Sources/Mica.swift` | Optional wallpaper-based background |
 | `tools/make_icon.swift` | Generates the app icon |
+
+## Trademarks
+
+Morphbar is an independent project and not affiliated with Microsoft, Apple or KDE. Windows, macOS and KDE are trademarks of their respective owners. This repository contains no original logos, icons, fonts, wallpapers or sounds.
 
 ## License
 
@@ -107,16 +137,16 @@ MIT – see [LICENSE](LICENSE).
 
 ## Deutsch
 
-**Taskleiste** ist eine Taskleiste im Stil von Windows 11 für macOS, mit Apple-Touch. Sie ersetzt das Dock durch eine zentrierte Leiste am unteren Bildschirmrand: Startmenü, angeheftete und laufende Apps, Fenstervorschau, Infobereich mit Schnelleinstellungen und Fensterverwaltung wie unter Windows.
+**Morphbar** ist eine Taskleiste für macOS, die ihr Aussehen wechselt: Windows 11, 10, 7, XP, Linux (KDE) oder ein eigener Stil nach Apple-Art. Sie ersetzt das Dock durch eine zentrierte Leiste am unteren Bildschirmrand: Startmenü, angeheftete und laufende Apps, Fenstervorschau, Infobereich mit Schnelleinstellungen und Fensterverwaltung wie unter Windows.
 
 **Bauen und starten:**
 
 ```bash
 ./build.sh
-open build/Taskleiste.app
+open build/Morphbar.app
 ```
 
-Zum dauerhaften Behalten `build/Taskleiste.app` in den Programme-Ordner kopieren. Alle Optionen findest du per Rechtsklick auf die Taskleiste → *Taskleisteneinstellungen*.
+Zum dauerhaften Behalten `build/Morphbar.app` in den Programme-Ordner kopieren. Alle Optionen findest du per Rechtsklick auf die Taskleiste → *Taskleisteneinstellungen*.
 
 **Die wichtigsten Funktionen:**
 - Startmenü mit Suche, angehefteten Apps und Liste aller Apps
@@ -125,9 +155,10 @@ Zum dauerhaften Behalten `build/Taskleiste.app` in den Programme-Ordner kopieren
 - Schnelleinstellungen für WLAN, Bluetooth und Lautstärke mit echtem Status
 - Pfeil im Infobereich: Menüs von Menüleisten-Apps direkt über der Taskleiste
 - Grüne Taste maximiert statt Vollbild (mit ⌥ normales Vollbild), Minimieren ohne Animation
-- Dock komplett ausblenden, Menüleiste automatisch ausblenden, mit Verzögerung gegen versehentliches Einblenden (mit gedrückter ⌥ kommt sie sofort)
+- Dock komplett ausblenden, Menüleiste automatisch ausblenden, auf Wunsch nur mit gedrückter ⌥ einblenden
 - Taskleiste automatisch ausblenden, Such- und Mission-Control-Taste ein- und ausblendbar
 - Suche wie bei Windows 11 (Symbol, Symbol + „Suchen“ oder breites Suchfeld, hell oder dunkel), Taskleiste hell/dunkel unabhängig von macOS
 - Roter Knopf beendet das Programm wie ⌘Q
+- Eigene Designs speichern, Alt + Tab, sechs Sprachen passend zu macOS
 
 Voraussetzungen, Berechtigungen und Einschränkungen stehen oben im englischen Teil.
